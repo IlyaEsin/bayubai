@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 using Bayubai.Identity.Accounts;
 using Bayubai.Identity.Domain;
@@ -44,9 +45,10 @@ public static class IdentityModule
         builder.AddIdentityPersistence();
 
         // Keys live in the database so sessions and OAuth state survive restarts and are shared by every replica; an explicit store also wins over the Container Apps one.
-        services.AddDataProtection()
+        var dataProtection = services.AddDataProtection()
             .SetApplicationName("Bayubai")
             .PersistKeysToDbContext<IdentityModuleDbContext>();
+        ProtectKeys(dataProtection, builder.Configuration, builder.Environment);
 
         services.AddIdentityCore<User>()
             .AddRoles<IdentityRole<Guid>>()
@@ -123,6 +125,20 @@ public static class IdentityModule
         var db = scope.ServiceProvider.GetRequiredService<IdentityModuleDbContext>();
         await db.Database.OpenConnectionAsync(cancellationToken);
         await PostgresAccess.GrantDataAccessAsync(db.Database.GetDbConnection(), IdentityModuleDbContext.Schema, role, cancellationToken);
+    }
+
+    // Whoever reads a plain key from the database or a backup can sign a session cookie for any user.
+    private static void ProtectKeys(IDataProtectionBuilder dataProtection, IConfiguration configuration, IHostEnvironment environment)
+    {
+        const string Setting = $"{IdentityModuleOptions.Section}:{nameof(IdentityModuleOptions.DataProtectionCertificate)}";
+        if (configuration[Setting] is { Length: > 0 } certificate)
+        {
+            dataProtection.ProtectKeysWithCertificate(X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(certificate), password: null));
+        }
+        else if (!environment.IsDevelopment())
+        {
+            throw new InvalidOperationException($"{Setting} is required outside Development.");
+        }
     }
 
     private static void ConfigureSessionCookie(CookieAuthenticationOptions options)

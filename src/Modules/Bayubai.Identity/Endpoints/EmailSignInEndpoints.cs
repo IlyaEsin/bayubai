@@ -21,6 +21,8 @@ internal static class EmailSignInEndpoints
 {
     public static readonly Duration LinkLifetime = Duration.FromMinutes(15);
     public static readonly Duration ThrottleWindow = Duration.FromMinutes(10);
+    // Long enough for a late click to still read "expired" or "used" instead of "invalid".
+    public static readonly Duration TokenRetention = Duration.FromDays(1);
     public const int MaxLinksPerWindow = 3;
     public const string NonceCookie = "bb_email_nonce";
     public const string StartRateLimit = "identity.email-start";
@@ -63,6 +65,10 @@ internal static class EmailSignInEndpoints
         var token = SecureTokens.Create();
         var throttled = false;
 
+        // Addresses of people who never signed in belong to no account, so account deletion cannot reach them.
+        var retentionStart = now - TokenRetention;
+        await db.MagicLinkTokens.Where(t => t.ExpiresAt < retentionStart).ExecuteDeleteAsync(cancellationToken);
+
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
             // Serialises concurrent starts for the same address, so the count-then-insert below cannot race.
@@ -97,7 +103,17 @@ internal static class EmailSignInEndpoints
 
         var existing = await users.FindByLoginAsync(EmailLogin.Provider, email);
         var link = QueryHelpers.AddQueryString(request.CallbackUrl, "token", token.Value);
-        await sender.SendAsync(MagicLinkEmail.Compose(email, existing?.Language ?? request.Language, link), cancellationToken);
+        try
+        {
+            await sender.SendAsync(MagicLinkEmail.Compose(email, existing?.Language ?? request.Language, link), cancellationToken);
+        }
+        catch
+        {
+            // Left in place, the unsent link would count towards the limit, and the person would be told an email is coming when none is.
+            await db.MagicLinkTokens.Where(t => t.TokenHash == token.Hash).ExecuteDeleteAsync(CancellationToken.None);
+            throw;
+        }
+
         return TypedResults.Accepted((string?)null);
     }
 

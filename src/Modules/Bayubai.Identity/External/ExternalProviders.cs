@@ -24,6 +24,7 @@ internal static class ExternalProviders
     public const string ModeItem = "bb.mode";
     public const string LanguageItem = "bb.language";
     public const string TimeZoneItem = "bb.timeZone";
+    public const string LinkUserItem = "bb.linkUser";
 
     public static IReadOnlyList<string> OAuth { get; } = [Google, Yandex, VkId, Fake];
 

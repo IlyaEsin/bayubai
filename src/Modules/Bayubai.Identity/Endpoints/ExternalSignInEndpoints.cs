@@ -57,6 +57,7 @@ internal static class ExternalSignInEndpoints
         string? mode,
         string? language,
         string? timeZone,
+        HttpContext http,
         IAuthenticationSchemeProvider schemes,
         ReturnUrlPolicy returnUrls,
         SignInManager<User> signIn)
@@ -76,11 +77,18 @@ internal static class ExternalSignInEndpoints
             return IdentityErrors.InvalidSignInMode.ToProblem();
         }
 
+        // Stops another site from adding its own provider account to the visitor's: this GET carries the session cookie even from a foreign page.
+        if (signInMode == SignInMode.Link && http.Request.Headers["Sec-Fetch-Site"] == "cross-site")
+        {
+            return IdentityErrors.ExternalLoginFailed.ToProblem();
+        }
+
         var properties = signIn.ConfigureExternalAuthenticationProperties(provider, CallbackPath);
         properties.SetString(ExternalProviders.ReturnUrlItem, returnUrl);
         properties.SetString(ExternalProviders.ModeItem, SignInModes.ToName(signInMode));
         properties.SetString(ExternalProviders.LanguageItem, Languages.OrDefault(language));
         properties.SetString(ExternalProviders.TimeZoneItem, TimeZones.OrDefault(timeZone));
+        properties.SetString(ExternalProviders.LinkUserItem, signInMode == SignInMode.Link ? http.User.GetUserId()?.ToString() : null);
         return TypedResults.Challenge(properties, [provider]);
     }
 
@@ -101,10 +109,16 @@ internal static class ExternalSignInEndpoints
         }
 
         SignInModes.TryParse(properties.GetString(ExternalProviders.ModeItem), out var mode);
+        var userId = http.User.GetUserId();
+        if (mode == SignInMode.Link && properties.GetString(ExternalProviders.LinkUserItem) != userId?.ToString())
+        {
+            return TypedResults.Redirect(ErrorRedirect.For(returnUrl, IdentityErrors.LinkSessionMismatch));
+        }
+
         var outcome = await accounts.ResolveAsync(
             new ExternalIdentity(info.LoginProvider, info.ProviderKey, info.Principal.FindFirstValue(ClaimTypes.Name)),
             mode,
-            http.User.GetUserId(),
+            userId,
             new NewUserDefaults(
                 properties.GetString(ExternalProviders.LanguageItem) ?? Languages.Default,
                 properties.GetString(ExternalProviders.TimeZoneItem) ?? TimeZones.Default),
@@ -133,11 +147,7 @@ internal static class ExternalSignInEndpoints
             return IdentityErrors.ProviderUnavailable.ToProblem();
         }
 
-        // Numbers keep their raw JSON text, which is exactly what Telegram signed.
-        var fields = request.Auth.ToDictionary(
-            field => field.Key,
-            field => field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() ?? string.Empty : field.Value.GetRawText());
-        var login = TelegramLoginVerifier.Verify(fields, botToken, clock.GetCurrentInstant());
+        var login = ReadFields(request.Auth) is { } fields ? TelegramLoginVerifier.Verify(fields, botToken, clock.GetCurrentInstant()) : null;
         if (login is null)
         {
             return IdentityErrors.ExternalLoginFailed.ToProblem();
@@ -157,5 +167,21 @@ internal static class ExternalSignInEndpoints
 
         await signIn.SignInAsync(outcome.User!, isPersistent: true);
         return TypedResults.NoContent();
+    }
+
+    // Numbers keep their raw JSON text, which is exactly what Telegram signed.
+    private static Dictionary<string, string>? ReadFields(Dictionary<string, JsonElement> auth)
+    {
+        try
+        {
+            return auth.ToDictionary(
+                field => field.Key,
+                field => field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() ?? string.Empty : field.Value.GetRawText());
+        }
+        catch (InvalidOperationException)
+        {
+            // GetString throws on an escaped half of a surrogate pair, which Telegram never signs.
+            return null;
+        }
     }
 }

@@ -12,6 +12,12 @@ internal sealed class ReturnUrlPolicy(IOptions<FrontendOptions> frontend)
 
     public bool IsAllowed([NotNullWhen(true)] string? url)
     {
+        // Uri accepts raw spaces, line breaks and other text, which would let a caller write their own words into the sign-in email.
+        if (url is null || url.Any(character => character is <= ' ' or > '~'))
+        {
+            return false;
+        }
+
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
             || uri.UserInfo.Length > 0)

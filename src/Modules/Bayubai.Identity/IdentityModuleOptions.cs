@@ -10,6 +10,9 @@ internal sealed class IdentityModuleOptions
     // Shared parent domain of app., studio. and api. in production; null locally.
     public string? CookieDomain { get; set; }
 
+    // Base64 of a passwordless PKCS#12 file; encrypts the session signing keys stored in the database.
+    public string? DataProtectionCertificate { get; set; }
+
     public int InvitationLifetimeDays { get; set; } = 14;
 
     // Sign-in emails one network address may request per throttle window, on top of the per-email limit.

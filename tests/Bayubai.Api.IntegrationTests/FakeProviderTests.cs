@@ -57,11 +57,40 @@ public class FakeProviderTests(ApiFactory factory)
         response.Headers.Location!.ToString().ShouldBe("/");
     }
 
+    [Theory]
+    [InlineData("cross-site", HttpStatusCode.BadRequest)]
+    [InlineData("same-site", HttpStatusCode.Redirect)]
+    [InlineData("same-origin", HttpStatusCode.Redirect)]
+    public async Task Linking_starts_only_from_our_own_pages(string fetchSite, HttpStatusCode expected)
+    {
+        var client = await factory.SignedInClientAsync(NewEmail());
+        using var start = new HttpRequestMessage(HttpMethod.Get, StartUrl("link"));
+        start.Headers.Add("Sec-Fetch-Site", fetchSite);
+
+        (await client.SendAsync(start)).StatusCode.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task Linking_cannot_finish_in_another_users_session()
+    {
+        var client = await factory.SignedInClientAsync(NewEmail());
+        var challenge = await client.GetAsync(StartUrl("link"));
+        var providerCallback = await client.GetAsync(challenge.Headers.Location);
+        await client.SignInWithEmailAsync(factory, NewEmail());
+
+        var apiCallback = await client.GetAsync(providerCallback.Headers.Location);
+
+        apiCallback.Headers.Location!.ToString().ShouldBe(ReturnUrl + "?error=identity.link_session_mismatch");
+        (await client.GetMeAsync()).SignInMethods.ShouldBe(new[] { "email" });
+    }
+
+    private static string StartUrl(string mode) =>
+        $"/api/identity/external/Fake/start?returnUrl={Uri.EscapeDataString(ReturnUrl)}&mode={mode}&language=en&timeZone=UTC";
+
     // Follows start, the provider callback and the API callback by hand and returns the final redirect into the app.
     private static async Task<string> RoundTripAsync(HttpClient client, string subject, string mode)
     {
-        var start = new HttpRequestMessage(HttpMethod.Get,
-            $"/api/identity/external/Fake/start?returnUrl={Uri.EscapeDataString(ReturnUrl)}&mode={mode}&language=en&timeZone=UTC");
+        var start = new HttpRequestMessage(HttpMethod.Get, StartUrl(mode));
         start.Headers.Add("Cookie", $"bb_fake_subject={subject}");
         var challenge = await client.SendAsync(start);
         challenge.StatusCode.ShouldBe(HttpStatusCode.Redirect);

@@ -26,6 +26,7 @@ public class ProfileTests(ApiFactory factory)
     [Theory]
     [InlineData("", "ru", "UTC", "displayName")]
     [InlineData("   ", "ru", "UTC", "displayName")]
+    [InlineData("An\0na", "ru", "UTC", "displayName")]
     [InlineData("Anna", "de", "UTC", "language")]
     [InlineData("Anna", "ru", "Moscow", "timeZone")]
     public async Task Invalid_profile_is_rejected(string displayName, string language, string timeZone, string field)
