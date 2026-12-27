@@ -5,6 +5,7 @@ using Bayubai.Identity.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -58,6 +59,13 @@ public class ProductionHostingTests(ApiFactory factory)
         await using var replica = factory.WithWebHostBuilder(_ => { });
 
         replica.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Unprotect(payload).ShouldBe("payload");
+    }
+
+    [Fact]
+    public void Request_bodies_are_limited_to_64_kilobytes()
+    {
+        // The test server does not enforce Kestrel's limits, so the setting itself is checked.
+        factory.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.Limits.MaxRequestBodySize.ShouldBe(64 * 1024);
     }
 
     [Fact]

@@ -39,6 +39,18 @@ public class InvitationTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Consultant_name_cannot_contain_control_characters()
+    {
+        var admin = await factory.GetAdminClientAsync();
+
+        var response = await admin.PostAsJsonAsync("/api/identity/admin/consultants",
+            new { email = NewEmail(), displayName = "An\0na", language = "ru", timeZone = "UTC" });
+
+        await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "validation_failed");
+        (await response.Content.ReadAsStringAsync()).ShouldContain("\"displayName\"");
+    }
+
+    [Fact]
     public async Task Parent_cannot_use_consultant_endpoints()
     {
         var parent = await factory.SignedInClientAsync(NewEmail());

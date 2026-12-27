@@ -151,6 +151,22 @@ public class EmailSignInTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Links_that_may_have_been_mailed_count_towards_the_limit()
+    {
+        var email = NewEmail();
+        var client = factory.CreateHttpsClient();
+        factory.Emails.LostReplyAddress = email;
+
+        for (var i = 0; i < 4; i++)
+        {
+            await StartAsync(client, email);
+        }
+
+        factory.Emails.LostReplyAddress = null;
+        factory.Emails.SentTo(email).Count.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task Concurrent_starts_for_the_same_email_still_cap_at_three()
     {
         var email = NewEmail();

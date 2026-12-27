@@ -17,10 +17,17 @@ internal sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSe
         mime.Body = new TextPart("plain") { Text = message.TextBody };
 
         using var client = new SmtpClient();
-        await client.ConnectAsync(settings.Host, settings.Port, settings.UseStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.None, cancellationToken);
-        if (!string.IsNullOrEmpty(settings.UserName))
+        try
         {
-            await client.AuthenticateAsync(settings.UserName, settings.Password ?? string.Empty, cancellationToken);
+            await client.ConnectAsync(settings.Host, settings.Port, settings.UseStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.None, cancellationToken);
+            if (!string.IsNullOrEmpty(settings.UserName))
+            {
+                await client.AuthenticateAsync(settings.UserName, settings.Password ?? string.Empty, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new EmailNotSentException("The mail server could not be reached or refused the sign-in.", exception);
         }
 
         try
@@ -30,7 +37,7 @@ internal sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSe
         catch (SmtpCommandException exception)
         {
             // The server's reply quotes the recipient's address, and unhandled exceptions are logged, so only the codes go on.
-            throw new InvalidOperationException($"The mail server refused the message: {exception.ErrorCode}, {(int)exception.StatusCode}.");
+            throw new EmailNotSentException($"The mail server refused the message: {exception.ErrorCode}, {(int)exception.StatusCode}.");
         }
 
         await client.DisconnectAsync(quit: true, cancellationToken);

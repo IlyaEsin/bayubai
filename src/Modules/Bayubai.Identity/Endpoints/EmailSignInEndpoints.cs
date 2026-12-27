@@ -107,9 +107,9 @@ internal static class EmailSignInEndpoints
         {
             await sender.SendAsync(MagicLinkEmail.Compose(email, existing?.Language ?? request.Language, link), cancellationToken);
         }
-        catch
+        catch (EmailNotSentException)
         {
-            // Left in place, the unsent link would count towards the limit, and the person would be told an email is coming when none is.
+            // Only a link that was certainly not mailed stops counting towards the limit; after any other failure the email may be out.
             await db.MagicLinkTokens.Where(t => t.TokenHash == token.Hash).ExecuteDeleteAsync(CancellationToken.None);
             throw;
         }

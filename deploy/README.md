@@ -38,7 +38,7 @@ Set or rotate one: `az keyvault secret set --vault-name <vault> --name <secret> 
 
 The two database passwords are Container Apps secrets written by the deploy, not Key Vault references. To rotate one, set the new value in Key Vault and run the deploy workflow; for `postgres-app-password` the `migrations` job moves the role to the new password after the new API revision starts, so expect database errors until it finishes.
 
-The API's identity can read only the secrets its own template references; the grants are generated with the template (`GrantReferencedSecrets` in `AzureDeployment.cs`).
+The API's identity can read only the secrets its own template references; the grants are generated with the template (`GrantReferencedSecrets` in `AzureDeployment.cs`). A new grant can take a few minutes to apply, so the first deploy, or the first one after adding a provider, may fail because the API cannot read a secret; run the deploy workflow again.
 
 `data-protection-certificate` is the base64 of a self-signed PKCS#12 file without a password. `bootstrap.sh` creates it once and leaves an existing one alone. Replacing it signs everyone out: the stored keys can no longer be read and new ones are created.
 

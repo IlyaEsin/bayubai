@@ -11,6 +11,9 @@ internal sealed partial class FakeEmailSender : IEmailSender
     // Stands for a mail server that is down for this recipient.
     public string? FailingAddress { get; set; }
 
+    // Stands for a connection lost after the mail server took the message for this recipient.
+    public string? LostReplyAddress { get; set; }
+
     public IReadOnlyList<EmailMessage> SentTo(string address) => _sent.Where(message => message.To == address).ToList();
 
     public string LatestTokenFor(string address) => TokenPattern().Match(SentTo(address)[^1].TextBody).Groups[1].Value;
@@ -19,11 +22,11 @@ internal sealed partial class FakeEmailSender : IEmailSender
     {
         if (message.To == FailingAddress)
         {
-            throw new InvalidOperationException("The mail server is down.");
+            throw new EmailNotSentException("The mail server is down.");
         }
 
         _sent.Enqueue(message);
-        return Task.CompletedTask;
+        return message.To == LostReplyAddress ? Task.FromException(new IOException("The connection was lost.")) : Task.CompletedTask;
     }
 
     [GeneratedRegex("token=([A-Za-z0-9_-]+)")]
