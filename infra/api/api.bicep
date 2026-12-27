@@ -24,6 +24,8 @@ param key_vault string
 
 param api_identity_outputs_clientid string
 
+param api_identity_outputs_principalid string
+
 param bb_outputs_azure_container_registry_endpoint string
 
 param bb_outputs_azure_container_registry_managed_identity_id string
@@ -34,6 +36,11 @@ resource secrets 'Microsoft.KeyVault/vaults@2024-11-01' existing = {
 
 resource secrets_admin_email 'Microsoft.KeyVault/vaults/secrets@2024-11-01' existing = {
   name: 'admin-email'
+  parent: secrets
+}
+
+resource secrets_data_protection_certificate 'Microsoft.KeyVault/vaults/secrets@2024-11-01' existing = {
+  name: 'data-protection-certificate'
   parent: secrets
 }
 
@@ -61,6 +68,11 @@ resource api 'Microsoft.App/containerApps@2025-10-02-preview' = {
           name: 'identity--adminemails--0'
           identity: api_identity_outputs_id
           keyVaultUrl: secrets_admin_email.properties.secretUri
+        }
+        {
+          name: 'identity--dataprotectioncertificate'
+          identity: api_identity_outputs_id
+          keyVaultUrl: secrets_data_protection_certificate.properties.secretUri
         }
         {
           name: 'email--username'
@@ -150,6 +162,10 @@ resource api 'Microsoft.App/containerApps@2025-10-02-preview' = {
               secretRef: 'identity--adminemails--0'
             }
             {
+              name: 'Identity__DataProtectionCertificate'
+              secretRef: 'identity--dataprotectioncertificate'
+            }
+            {
               name: 'Email__From'
               value: 'Баюбай <no-reply@${domain_value}>'
             }
@@ -197,4 +213,50 @@ resource api 'Microsoft.App/containerApps@2025-10-02-preview' = {
       '${bb_outputs_azure_container_registry_managed_identity_id}': { }
     }
   }
+  dependsOn: [
+    secrets_admin_email_user
+    secrets_data_protection_certificate_user
+    secrets_email_username_user
+    secrets_email_password_user
+  ]
+}
+
+resource secrets_admin_email_user 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(secrets_admin_email.id, api_identity_outputs_principalid, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6'))
+  properties: {
+    principalId: api_identity_outputs_principalid
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalType: 'ServicePrincipal'
+  }
+  scope: secrets_admin_email
+}
+
+resource secrets_data_protection_certificate_user 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(secrets_data_protection_certificate.id, api_identity_outputs_principalid, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6'))
+  properties: {
+    principalId: api_identity_outputs_principalid
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalType: 'ServicePrincipal'
+  }
+  scope: secrets_data_protection_certificate
+}
+
+resource secrets_email_username_user 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(secrets_email_username.id, api_identity_outputs_principalid, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6'))
+  properties: {
+    principalId: api_identity_outputs_principalid
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalType: 'ServicePrincipal'
+  }
+  scope: secrets_email_username
+}
+
+resource secrets_email_password_user 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(secrets_email_password.id, api_identity_outputs_principalid, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6'))
+  properties: {
+    principalId: api_identity_outputs_principalid
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalType: 'ServicePrincipal'
+  }
+  scope: secrets_email_password
 }

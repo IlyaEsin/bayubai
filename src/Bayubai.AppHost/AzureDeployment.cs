@@ -1,4 +1,9 @@
 using Aspire.Hosting.Azure;
+using Azure.Provisioning;
+using Azure.Provisioning.AppContainers;
+using Azure.Provisioning.Authorization;
+using Azure.Provisioning.Expressions;
+using Azure.Provisioning.KeyVault;
 
 namespace Bayubai.AppHost;
 
@@ -17,7 +22,9 @@ internal static class AzureDeployment
 
         // The hosted Aspire dashboard would be another public surface and cost; Application Insights covers production.
         builder.AddAzureContainerAppEnvironment("bb").WithDashboard(false);
-        var vault = builder.AddAzureKeyVault("secrets").PublishAsExisting(vaultName, null);
+        var vault = builder.AddAzureKeyVault("secrets").PublishAsExisting(vaultName, null)
+            // The default grant covers the whole vault, which also holds the server admin's password; GrantReferencedSecrets gives the API its own secrets only.
+            .ClearDefaultRoleAssignments();
         var insights = builder.AddAzureApplicationInsights("insights");
         var postgres = builder.AddAzurePostgresFlexibleServer("postgres")
             .WithPasswordAuthentication(vault, postgresUser, postgresPassword);
@@ -33,7 +40,9 @@ internal static class AzureDeployment
             .WithReference(insights)
             .PublishAsAzureContainerAppJob();
 
+        var apiIdentity = builder.AddAzureUserAssignedIdentity("api-identity");
         var api = builder.AddProject<Projects.Bayubai_Api>("api")
+            .WithAzureUserAssignedIdentity(apiIdentity)
             .WithExternalHttpEndpoints()
             .WithEnvironment($"ConnectionStrings__{DatabaseAccess.Database}", ConnectionString(ReferenceExpression.Create($"{DatabaseAccess.AppRole}"), appRolePassword))
             .WithReference(insights)
@@ -41,6 +50,7 @@ internal static class AzureDeployment
             .WithEnvironment("Frontend__Origins__1", ReferenceExpression.Create($"https://studio.{domain}"))
             .WithEnvironment("Frontend__ClientAppUrl", ReferenceExpression.Create($"https://app.{domain}"))
             .WithEnvironment("Identity__AdminEmails__0", vault.GetSecret("admin-email"))
+            .WithEnvironment("Identity__DataProtectionCertificate", vault.GetSecret("data-protection-certificate"))
             .WithEnvironment("Email__From", ReferenceExpression.Create($"Баюбай <no-reply@{domain}>"))
             .WithEnvironment("Email__Host", "smtp-relay.brevo.com")
             .WithEnvironment("Email__Port", "587")
@@ -73,7 +83,31 @@ internal static class AzureDeployment
             AddProvider(api, vault, provider);
         }
 
+        // Last, so it sees the secrets of every provider above.
+        api.PublishAsAzureContainerApp((infrastructure, app) => GrantReferencedSecrets(infrastructure, app, apiIdentity.Resource));
+
         builder.AddBicepTemplate("web", "Templates/web.bicep");
+    }
+
+    // Key Vault grants work per secret, so the API's identity is given exactly the secrets its own template references.
+    private static void GrantReferencedSecrets(AzureResourceInfrastructure infrastructure, ContainerApp app, AzureUserAssignedIdentityResource identity)
+    {
+        var principalId = identity.PrincipalId.AsProvisioningParameter(infrastructure);
+        var role = BicepFunction.GetSubscriptionResourceId("Microsoft.Authorization/roleDefinitions", KeyVaultBuiltInRole.KeyVaultSecretsUser.ToString());
+        foreach (var secret in infrastructure.GetProvisionableResources().OfType<KeyVaultSecret>().ToList())
+        {
+            var grant = new RoleAssignment($"{secret.BicepIdentifier}_user")
+            {
+                Name = BicepFunction.CreateGuid(secret.Id, principalId, role),
+                Scope = new IdentifierExpression(secret.BicepIdentifier),
+                PrincipalType = RoleManagementPrincipalType.ServicePrincipal,
+                PrincipalId = principalId,
+                RoleDefinitionId = role,
+            };
+            infrastructure.Add(grant);
+            // A revision that starts before the grant cannot read the secret and fails.
+            app.DependsOn.Add(grant);
+        }
     }
 
     private static void AddProvider(IResourceBuilder<ProjectResource> api, IResourceBuilder<AzureKeyVaultResource> vault, string provider)
