@@ -79,6 +79,12 @@ for name in postgres-password postgres-app-password; do
     set_secret "$name" "$(openssl rand -base64 36 | tr -d '/+=')"
   fi
 done
+if ! az keyvault secret show --vault-name "$vault" --name data-protection-certificate --output none 2>/dev/null; then
+  # Piped, so the private key never touches the disk; MSYS_NO_PATHCONV stops Git Bash from rewriting /CN as a path.
+  certificate=$(MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=bayubai-data-protection" -keyout - -out - \
+    | openssl pkcs12 -export -passout pass: | base64 | tr -d '\r\n')
+  set_secret data-protection-certificate "$certificate"
+fi
 ask_secret admin-email "Admin email (the address you sign in with)"
 ask_secret email-username "Brevo SMTP login"
 ask_secret email-password "Brevo SMTP key"
