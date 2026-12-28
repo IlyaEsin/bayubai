@@ -17,6 +17,8 @@
     <PackageReference Include="Aspire.Hosting.JavaScript" Version="13.6.5" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
     <PackageReference Include="CommunityToolkit.Aspire.Hosting.MailPit" Version="13.6.1" />
+    <!-- Direct only to lift the version Aspire.Hosting brings past GHSA-r5w3-c3gf-w53h; remove once Aspire does. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>
