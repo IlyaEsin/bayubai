@@ -14,19 +14,38 @@ internal sealed partial class FakeEmailSender : IEmailSender
     // Stands for a connection lost after the mail server took the message for this recipient.
     public string? LostReplyAddress { get; set; }
 
+    // Stands for a mail server that is slow to answer for this recipient, until Released is set.
+    public SlowRecipient? Slow { get; set; }
+
     public IReadOnlyList<EmailMessage> SentTo(string address) => _sent.Where(message => message.To == address).ToList();
 
     public string LatestTokenFor(string address) => TokenPattern().Match(SentTo(address)[^1].TextBody).Groups[1].Value;
 
-    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+    public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
         if (message.To == FailingAddress)
         {
             throw new EmailNotSentException("The mail server is down.");
         }
 
+        if (Slow is { } slow && message.To == slow.Address)
+        {
+            slow.Reached.TrySetResult();
+            await slow.Released.Task.WaitAsync(cancellationToken);
+        }
+
         _sent.Enqueue(message);
-        return message.To == LostReplyAddress ? Task.FromException(new IOException("The connection was lost.")) : Task.CompletedTask;
+        if (message.To == LostReplyAddress)
+        {
+            throw new IOException("The connection was lost.");
+        }
+    }
+
+    internal sealed record SlowRecipient(string Address)
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     [GeneratedRegex("token=([A-Za-z0-9_-]+)")]

@@ -105,7 +105,8 @@ internal static class EmailSignInEndpoints
         var link = QueryHelpers.AddQueryString(request.CallbackUrl, "token", token.Value);
         try
         {
-            await sender.SendAsync(MagicLinkEmail.Compose(email, existing?.Language ?? request.Language, link), cancellationToken);
+            // Not tied to the request: a closed tab would otherwise stop the email while its link still counts towards the limit.
+            await sender.SendAsync(MagicLinkEmail.Compose(email, existing?.Language ?? request.Language, link), CancellationToken.None);
         }
         catch (EmailNotSentException)
         {

@@ -167,6 +167,26 @@ public class EmailSignInTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Link_is_still_mailed_when_the_browser_leaves_during_the_send()
+    {
+        var email = NewEmail();
+        var client = factory.CreateHttpsClient();
+        var slow = new FakeEmailSender.SlowRecipient(email);
+        factory.Emails.Slow = slow;
+        using var browser = new CancellationTokenSource();
+
+        var start = StartAsync(client, email, cancellationToken: browser.Token);
+        await slow.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await browser.CancelAsync();
+        slow.Released.SetResult();
+        // The test server ends the call only once the endpoint has finished; how it ends for a browser that left does not matter.
+        await Task.WhenAny(start).WaitAsync(TimeSpan.FromSeconds(30));
+
+        factory.Emails.Slow = null;
+        factory.Emails.SentTo(email).Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Concurrent_starts_for_the_same_email_still_cap_at_three()
     {
         var email = NewEmail();
@@ -315,6 +335,6 @@ public class EmailSignInTests(ApiFactory factory)
         cookie.ShouldContain("samesite=lax");
     }
 
-    private static Task<HttpResponseMessage> StartAsync(HttpClient client, string email, string mode = "signin") =>
-        client.PostAsJsonAsync("/api/identity/email/start", new { email, callbackUrl = EmailCallbackUrl, language = "en", timeZone = "UTC", mode });
+    private static Task<HttpResponseMessage> StartAsync(HttpClient client, string email, string mode = "signin", CancellationToken cancellationToken = default) =>
+        client.PostAsJsonAsync("/api/identity/email/start", new { email, callbackUrl = EmailCallbackUrl, language = "en", timeZone = "UTC", mode }, cancellationToken);
 }

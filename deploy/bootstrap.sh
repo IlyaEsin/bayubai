@@ -92,7 +92,9 @@ echo "== Secrets"
 # The server admin is used only by the migrations job; the API signs in as a role the job creates with the second password.
 for name in postgres-password postgres-app-password; do
   if ! secret_exists "$name"; then
-    set_secret "$name" "$(openssl rand -base64 36 | tr -d '/+=')"
+    # Assigned first: a failure inside a command's argument would not stop the script, and an empty password would be stored.
+    password=$(openssl rand -base64 36 | tr -d '/+=')
+    set_secret "$name" "$password"
   fi
 done
 if ! secret_exists data-protection-certificate; then

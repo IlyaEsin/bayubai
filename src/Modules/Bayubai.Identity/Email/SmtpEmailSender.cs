@@ -1,3 +1,4 @@
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
@@ -30,14 +31,22 @@ internal sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSe
             throw new EmailNotSentException("The mail server could not be reached or refused the sign-in.", exception);
         }
 
+        // The server's replies can quote the recipient's address, and unhandled exceptions are logged, so none of these passes the original on.
         try
         {
             await client.SendAsync(mime, cancellationToken);
         }
         catch (SmtpCommandException exception)
         {
-            // The server's reply quotes the recipient's address, and unhandled exceptions are logged, so only the codes go on.
             throw new EmailNotSentException($"The mail server refused the message: {exception.ErrorCode}, {(int)exception.StatusCode}.");
+        }
+        catch (ServiceNotAuthenticatedException)
+        {
+            throw new EmailNotSentException($"The mail server refused the message: {(int)SmtpStatusCode.AuthenticationRequired}.");
+        }
+        catch (SmtpProtocolException)
+        {
+            throw new IOException("The connection to the mail server broke while the message was being sent.");
         }
 
         await client.DisconnectAsync(quit: true, cancellationToken);
