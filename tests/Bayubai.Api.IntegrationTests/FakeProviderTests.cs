@@ -58,13 +58,14 @@ public class FakeProviderTests(ApiFactory factory)
     }
 
     [Theory]
-    [InlineData("cross-site", HttpStatusCode.BadRequest)]
-    [InlineData("same-site", HttpStatusCode.Redirect)]
-    [InlineData("same-origin", HttpStatusCode.Redirect)]
-    public async Task Linking_starts_only_from_our_own_pages(string fetchSite, HttpStatusCode expected)
+    [InlineData("link", "cross-site", HttpStatusCode.BadRequest)]
+    [InlineData("link", "same-site", HttpStatusCode.Redirect)]
+    [InlineData("link", "same-origin", HttpStatusCode.Redirect)]
+    [InlineData("signin", "cross-site", HttpStatusCode.Redirect)]
+    public async Task Only_linking_is_limited_to_our_own_pages(string mode, string fetchSite, HttpStatusCode expected)
     {
         var client = await factory.SignedInClientAsync(NewEmail());
-        using var start = new HttpRequestMessage(HttpMethod.Get, StartUrl("link"));
+        using var start = new HttpRequestMessage(HttpMethod.Get, StartUrl(mode));
         start.Headers.Add("Sec-Fetch-Site", fetchSite);
 
         (await client.SendAsync(start)).StatusCode.ShouldBe(expected);
@@ -82,6 +83,19 @@ public class FakeProviderTests(ApiFactory factory)
 
         apiCallback.Headers.Location!.ToString().ShouldBe(ReturnUrl + "?error=identity.link_session_mismatch");
         (await client.GetMeAsync()).SignInMethods.ShouldBe(new[] { "email" });
+    }
+
+    [Fact]
+    public async Task Linking_after_the_session_ended_asks_to_sign_in()
+    {
+        var client = await factory.SignedInClientAsync(NewEmail());
+        var challenge = await client.GetAsync(StartUrl("link"));
+        (await client.PostAsync("/api/identity/signout", null)).EnsureSuccessStatusCode();
+        var providerCallback = await client.GetAsync(challenge.Headers.Location);
+
+        var apiCallback = await client.GetAsync(providerCallback.Headers.Location);
+
+        apiCallback.Headers.Location!.ToString().ShouldBe(ReturnUrl + "?error=identity.not_signed_in");
     }
 
     private static string StartUrl(string mode) =>

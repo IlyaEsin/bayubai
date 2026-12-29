@@ -7,7 +7,7 @@
   "identity.external_login_failed": "Не удалось войти через выбранный сервис. Попробуйте ещё раз.",
   "identity.login_already_linked": "Этот способ входа уже привязан к другому аккаунту",
   "identity.not_signed_in": "Сначала войдите в аккаунт",
-  "identity.link_session_mismatch": "Ссылку запросили из другого аккаунта",
+  "identity.link_session_mismatch": "Добавление этого способа входа начали из другого аккаунта",
   "identity.magic_link_invalid": "Ссылка для входа недействительна. Запросите новую.",
   "identity.magic_link_used": "Эта ссылка уже использована. Запросите новую.",
   "identity.magic_link_expired": "Срок действия ссылки истёк. Запросите новую.",

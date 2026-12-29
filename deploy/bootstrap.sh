@@ -5,6 +5,8 @@ set -euo pipefail
 
 # Under Git Bash on Windows, az/gh CLI output lines end in CRLF; $(...) strips only the LF, leaving a trailing \r that breaks GUIDs, scopes and stored GitHub variables.
 tsv() { "$@" | tr -d '\r'; }
+# Git Bash also rewrites arguments that start with a slash (scopes, ids, the certificate subject) as Windows paths.
+export MSYS_NO_PATHCONV=1
 
 subscription="${1:?usage: bootstrap.sh <subscription-id> <domain> <budget-email>}"
 domain="${2:?usage: bootstrap.sh <subscription-id> <domain> <budget-email>}"
@@ -98,8 +100,8 @@ for name in postgres-password postgres-app-password; do
   fi
 done
 if ! secret_exists data-protection-certificate; then
-  # Piped, so the private key never touches the disk; MSYS_NO_PATHCONV stops Git Bash from rewriting /CN as a path.
-  certificate=$(MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=bayubai-data-protection" -keyout - -out - \
+  # Piped, so the private key never touches the disk.
+  certificate=$(openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=bayubai-data-protection" -keyout - -out - \
     | openssl pkcs12 -export -passout pass: | base64 | tr -d '\r\n')
   set_secret data-protection-certificate "$certificate"
 fi

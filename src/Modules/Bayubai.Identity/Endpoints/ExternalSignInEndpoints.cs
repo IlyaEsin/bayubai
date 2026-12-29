@@ -110,7 +110,8 @@ internal static class ExternalSignInEndpoints
 
         SignInModes.TryParse(properties.GetString(ExternalProviders.ModeItem), out var mode);
         var userId = http.User.GetUserId();
-        if (mode == SignInMode.Link && properties.GetString(ExternalProviders.LinkUserItem) != userId?.ToString())
+        // A session that ended meanwhile is left to ResolveAsync, which asks to sign in.
+        if (mode == SignInMode.Link && userId is not null && properties.GetString(ExternalProviders.LinkUserItem) != userId.ToString())
         {
             return TypedResults.Redirect(ErrorRedirect.For(returnUrl, IdentityErrors.LinkSessionMismatch));
         }
