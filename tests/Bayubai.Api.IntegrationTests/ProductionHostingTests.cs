@@ -5,6 +5,7 @@ using Bayubai.Identity.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -39,13 +40,40 @@ public class ProductionHostingTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Data_protection_keys_are_stored_in_the_database()
+    public async Task Data_protection_keys_are_stored_encrypted_in_the_database()
     {
         factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Protect("payload");
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityModuleDbContext>();
-        (await db.DataProtectionKeys.CountAsync()).ShouldBeGreaterThan(0);
+        var keys = await db.DataProtectionKeys.Select(key => key.Xml!).ToListAsync();
+        keys.ShouldNotBeEmpty();
+        keys.ShouldAllBe(xml => xml.Contains("<EncryptedData") && !xml.Contains("<masterKey"));
+    }
+
+    [Fact]
+    public async Task Another_replica_reads_the_encrypted_data_protection_keys()
+    {
+        var payload = factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Protect("payload");
+
+        await using var replica = factory.WithWebHostBuilder(_ => { });
+
+        replica.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Unprotect(payload).ShouldBe("payload");
+    }
+
+    [Fact]
+    public void Request_bodies_are_limited_to_64_kilobytes()
+    {
+        // The test server does not enforce Kestrel's limits, so the setting itself is checked.
+        factory.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.Limits.MaxRequestBodySize.ShouldBe(64 * 1024);
+    }
+
+    [Fact]
+    public void Host_refuses_to_start_without_a_data_protection_certificate()
+    {
+        using var broken = factory.WithWebHostBuilder(builder => builder.UseSetting("Identity:DataProtectionCertificate", ""));
+
+        Should.Throw<InvalidOperationException>(() => broken.CreateClient()).Message.ShouldContain("Identity:DataProtectionCertificate");
     }
 
     [Fact]

@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using Bayubai.Api.IntegrationTests.Infrastructure;
 using Bayubai.Identity;
 using Bayubai.Identity.Accounts;
+using Bayubai.Identity.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using static Bayubai.Api.IntegrationTests.Infrastructure.SignInExtensions;
 
@@ -86,6 +89,34 @@ public class EmailSignInTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Callback_url_cannot_carry_text_into_the_email()
+    {
+        var email = NewEmail();
+
+        var start = await factory.CreateHttpsClient().PostAsJsonAsync("/api/identity/email/start",
+            new { email, callbackUrl = EmailCallbackUrl + "\n\nYour account is locked, visit https://evil.example now", language = "en", timeZone = "UTC" });
+
+        await start.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "identity.invalid_return_url");
+        factory.Emails.SentTo(email).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Address_of_someone_who_never_signed_in_is_forgotten()
+    {
+        var email = NewEmail();
+        await StartAsync(factory.CreateHttpsClient(), email);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tokens = scope.ServiceProvider.GetRequiredService<IdentityModuleDbContext>().MagicLinkTokens;
+
+        await StartAsync(factory.CreateHttpsClient(), NewEmail());
+        (await tokens.AnyAsync(token => token.Email == email)).ShouldBeTrue();
+
+        factory.Clock.Advance(Duration.FromHours(25));
+        await StartAsync(factory.CreateHttpsClient(), NewEmail());
+        (await tokens.AnyAsync(token => token.Email == email)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Start_sends_at_most_three_links_per_email_in_ten_minutes()
     {
         var email = NewEmail();
@@ -100,6 +131,59 @@ public class EmailSignInTests(ApiFactory factory)
         factory.Clock.Advance(Duration.FromMinutes(11));
         await StartAsync(client, email);
         factory.Emails.SentTo(email).Count.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task Links_that_were_never_mailed_do_not_count_towards_the_limit()
+    {
+        var email = NewEmail();
+        var client = factory.CreateHttpsClient();
+        factory.Emails.FailingAddress = email;
+        for (var i = 0; i < 3; i++)
+        {
+            (await StartAsync(client, email)).StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        }
+
+        factory.Emails.FailingAddress = null;
+        (await StartAsync(client, email)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+        factory.Emails.SentTo(email).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Links_that_may_have_been_mailed_count_towards_the_limit()
+    {
+        var email = NewEmail();
+        var client = factory.CreateHttpsClient();
+        factory.Emails.LostReplyAddress = email;
+
+        for (var i = 0; i < 4; i++)
+        {
+            await StartAsync(client, email);
+        }
+
+        factory.Emails.LostReplyAddress = null;
+        factory.Emails.SentTo(email).Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Link_is_still_mailed_when_the_browser_leaves_during_the_send()
+    {
+        var email = NewEmail();
+        var client = factory.CreateHttpsClient();
+        var slow = new FakeEmailSender.SlowRecipient(email);
+        factory.Emails.Slow = slow;
+        using var browser = new CancellationTokenSource();
+
+        var start = StartAsync(client, email, cancellationToken: browser.Token);
+        await slow.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await browser.CancelAsync();
+        slow.Released.SetResult();
+        // The test server ends the call only once the endpoint has finished; how it ends for a browser that left does not matter.
+        await Task.WhenAny(start).WaitAsync(TimeSpan.FromSeconds(30));
+
+        factory.Emails.Slow = null;
+        factory.Emails.SentTo(email).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -251,6 +335,6 @@ public class EmailSignInTests(ApiFactory factory)
         cookie.ShouldContain("samesite=lax");
     }
 
-    private static Task<HttpResponseMessage> StartAsync(HttpClient client, string email, string mode = "signin") =>
-        client.PostAsJsonAsync("/api/identity/email/start", new { email, callbackUrl = EmailCallbackUrl, language = "en", timeZone = "UTC", mode });
+    private static Task<HttpResponseMessage> StartAsync(HttpClient client, string email, string mode = "signin", CancellationToken cancellationToken = default) =>
+        client.PostAsJsonAsync("/api/identity/email/start", new { email, callbackUrl = EmailCallbackUrl, language = "en", timeZone = "UTC", mode }, cancellationToken);
 }

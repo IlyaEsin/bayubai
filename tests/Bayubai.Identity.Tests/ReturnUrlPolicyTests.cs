@@ -27,6 +27,9 @@ public class ReturnUrlPolicyTests
     [InlineData("//evil.com/")]
     [InlineData("/relative/path")]
     [InlineData("javascript:alert(1)")]
+    [InlineData("https://app.example.test/auth/email with words")]
+    [InlineData("https://app.example.test/auth\n\nhttps://evil.com")]
+    [InlineData("https://app.example.test/ваш-аккаунт-закрыт")]
     [InlineData("")]
     [InlineData(null)]
     public void Rejects_everything_else(string? url) => _policy.IsAllowed(url).ShouldBeFalse();

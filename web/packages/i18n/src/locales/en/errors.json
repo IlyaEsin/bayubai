@@ -7,7 +7,7 @@
   "identity.external_login_failed": "Signing in with the selected service failed. Please try again.",
   "identity.login_already_linked": "This sign-in method already belongs to another account",
   "identity.not_signed_in": "Please sign in first",
-  "identity.link_session_mismatch": "The link was requested from another account",
+  "identity.link_session_mismatch": "Adding this sign-in method was started from another account",
   "identity.magic_link_invalid": "The sign-in link is not valid. Please request a new one.",
   "identity.magic_link_used": "This link has already been used. Please request a new one.",
   "identity.magic_link_expired": "The link has expired. Please request a new one.",

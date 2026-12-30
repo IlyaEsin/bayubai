@@ -59,7 +59,7 @@ internal sealed record ProvidersResponse(IReadOnlyList<string> Providers, string
 
 internal sealed record UpdateProfileRequest
 {
-    [Required, StringLength(100, MinimumLength = 1)]
+    [Required, NoControlCharacters, StringLength(100, MinimumLength = 1)]
     public required string DisplayName { get; init; }
 
     [Required, AllowedValues(Languages.Russian, Languages.English)]
@@ -74,7 +74,7 @@ internal sealed record CreateConsultantRequest
     [Required, PlainEmail, StringLength(256)]
     public required string Email { get; init; }
 
-    [Required, StringLength(100, MinimumLength = 1)]
+    [Required, NoControlCharacters, StringLength(100, MinimumLength = 1)]
     public required string DisplayName { get; init; }
 
     // Parents see the consultant's local time, so a new consultant starts with a real zone instead of UTC.

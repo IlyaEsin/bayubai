@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Bayubai.Identity;
 using Bayubai.Identity.Email;
 using Bayubai.SharedKernel.Persistence;
@@ -24,7 +26,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string AdminEmail = "admin@example.test";
     public const string TelegramBotToken = "123456:TEST-TOKEN";
     public const string AppRole = "bayubai_app";
-    private const string AppRolePassword = "app-role-test-password";
+    public const string AppRolePassword = "app-role-test-password";
+
+    private static readonly string DataProtectionCertificate = CreateDataProtectionCertificate();
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
     private HttpClient? _adminClient;
@@ -80,6 +84,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Frontend:Origins:0", ClientAppUrl);
         builder.UseSetting("Frontend:ClientAppUrl", ClientAppUrl);
         builder.UseSetting("Identity:AdminEmails:0", AdminEmail);
+        builder.UseSetting("Identity:DataProtectionCertificate", DataProtectionCertificate);
         builder.UseSetting("Identity:TelegramBotToken", TelegramBotToken);
         builder.UseSetting("Identity:TelegramBotName", "bayubai_test_bot");
         builder.UseSetting("Identity:Providers:Google:ClientId", "test-google-client");
@@ -92,6 +97,14 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IClock>(Clock);
             services.AddSingleton<IEmailSender>(Emails);
         });
+    }
+
+    private static string CreateDataProtectionCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=bayubai-tests", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return Convert.ToBase64String(certificate.Export(X509ContentType.Pkcs12));
     }
 
     // Secure cookies are only sent over https, so every test client uses an https base address.

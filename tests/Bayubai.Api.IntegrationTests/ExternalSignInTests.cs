@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using Bayubai.Api.IntegrationTests.Infrastructure;
 using Bayubai.Identity.Endpoints;
 using static Bayubai.Api.IntegrationTests.Infrastructure.SignInExtensions;
@@ -119,6 +120,17 @@ public class ExternalSignInTests(ApiFactory factory)
     {
         var response = await factory.CreateHttpsClient().PostAsJsonAsync("/api/identity/telegram/complete",
             new { auth = TelegramPayload.Create(NewTelegramId(), "Anna", factory.Clock.GetCurrentInstant(), botToken: "999:OTHER") });
+
+        await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "identity.external_login_failed");
+    }
+
+    [Fact]
+    public async Task Telegram_payload_with_broken_text_is_rejected()
+    {
+        // Half of a surrogate pair is valid JSON but not valid text.
+        using var content = new StringContent("""{"auth":{"id":"\ud800","hash":"00","auth_date":1}}""", Encoding.UTF8, "application/json");
+
+        var response = await factory.CreateHttpsClient().PostAsync("/api/identity/telegram/complete", content);
 
         await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "identity.external_login_failed");
     }

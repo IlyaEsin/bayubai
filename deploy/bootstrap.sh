@@ -5,6 +5,8 @@ set -euo pipefail
 
 # Under Git Bash on Windows, az/gh CLI output lines end in CRLF; $(...) strips only the LF, leaving a trailing \r that breaks GUIDs, scopes and stored GitHub variables.
 tsv() { "$@" | tr -d '\r'; }
+# Git Bash also rewrites arguments that start with a slash (scopes, ids, the certificate subject) as Windows paths.
+export MSYS_NO_PATHCONV=1
 
 subscription="${1:?usage: bootstrap.sh <subscription-id> <domain> <budget-email>}"
 domain="${2:?usage: bootstrap.sh <subscription-id> <domain> <budget-email>}"
@@ -39,7 +41,7 @@ me=$(tsv az ad signed-in-user show --query id --output tsv)
 az role assignment create --assignee-object-id "$me" --assignee-principal-type User \
   --role "Key Vault Secrets Officer" --scope "$vault_id" --output none
 
-# A new role assignment can take a few minutes to apply, so the first secret write is retried.
+# A new role assignment can take a few minutes to apply, so secret reads and writes are retried.
 set_secret() {
   local name="$1" value="$2" error=""
   for _ in $(seq 1 30); do
@@ -53,9 +55,25 @@ set_secret() {
   return 1
 }
 
+# Only a definite "not found" means the secret is missing: taking a permission or network failure for it would replace a live password or certificate.
+secret_exists() {
+  local name="$1" error=""
+  for _ in $(seq 1 30); do
+    if error=$(az keyvault secret show --vault-name "$vault" --name "$name" --output none 2>&1); then
+      return 0
+    fi
+    if [[ "$error" == *SecretNotFound* ]]; then
+      return 1
+    fi
+    sleep 10
+  done
+  echo "Could not check secret $name: $error"
+  exit 1
+}
+
 ask_secret() {
   local name="$1" prompt="$2" value
-  if az keyvault secret show --vault-name "$vault" --name "$name" --output none 2>/dev/null; then
+  if secret_exists "$name"; then
     echo "Secret $name already set"
     return 0
   fi
@@ -75,10 +93,18 @@ ask_secret() {
 echo "== Secrets"
 # The server admin is used only by the migrations job; the API signs in as a role the job creates with the second password.
 for name in postgres-password postgres-app-password; do
-  if ! az keyvault secret show --vault-name "$vault" --name "$name" --output none 2>/dev/null; then
-    set_secret "$name" "$(openssl rand -base64 36 | tr -d '/+=')"
+  if ! secret_exists "$name"; then
+    # Assigned first: a failure inside a command's argument would not stop the script, and an empty password would be stored.
+    password=$(openssl rand -base64 36 | tr -d '/+=')
+    set_secret "$name" "$password"
   fi
 done
+if ! secret_exists data-protection-certificate; then
+  # Piped, so the private key never touches the disk.
+  certificate=$(openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=bayubai-data-protection" -keyout - -out - \
+    | openssl pkcs12 -export -passout pass: | base64 | tr -d '\r\n')
+  set_secret data-protection-certificate "$certificate"
+fi
 ask_secret admin-email "Admin email (the address you sign in with)"
 ask_secret email-username "Brevo SMTP login"
 ask_secret email-password "Brevo SMTP key"

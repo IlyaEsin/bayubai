@@ -18,7 +18,7 @@ export class ApiProblem extends Error {
 let baseUrl = '';
 
 export function configureApi(options: { baseUrl: string }): void {
-  baseUrl = options.baseUrl.replace(/\/+$/, '');
+  baseUrl = options.baseUrl.replace(/\/$/, '');
 }
 
 export function apiUrl(path: string): string {

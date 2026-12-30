@@ -6,8 +6,8 @@
  */
 
 export type StartExternalSignInParams = {
-returnUrl: string;
-mode?: string;
-language?: string;
-timeZone?: string;
+  returnUrl: string;
+  mode?: string;
+  language?: string;
+  timeZone?: string;
 };

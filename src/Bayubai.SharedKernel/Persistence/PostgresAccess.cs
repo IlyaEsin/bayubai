@@ -6,6 +6,8 @@ namespace Bayubai.SharedKernel.Persistence;
 // The API signs in as a login role that can only read and write rows, so a flaw in it cannot change or drop the schema.
 public static partial class PostgresAccess
 {
+    private const string PasswordSetting = "bayubai.role_password";
+
     public static async Task EnsureLoginRoleAsync(DbConnection connection, string role, string password, CancellationToken cancellationToken)
     {
         CheckIdentifier(role);
@@ -19,9 +21,27 @@ public static partial class PostgresAccess
         lookup.Parameters.Add(parameter);
         var exists = Convert.ToInt64(await lookup.ExecuteScalarAsync(cancellationToken)) > 0;
 
-        // Role statements take no bind parameters; ALTER keeps the password in step with the secret after a rotation.
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var setting = connection.CreateCommand();
+        setting.Transaction = transaction;
+        setting.CommandText = $"SELECT set_config('{PasswordSetting}', @password, true)";
+        var secret = setting.CreateParameter();
+        secret.ParameterName = "password";
+        secret.Value = password;
+        setting.Parameters.Add(secret);
+        await setting.ExecuteNonQueryAsync(cancellationToken);
+
+        // Role statements take no bind parameters and command text is exported in traces, so the server builds the statement; an error is raised anew because PostgreSQL quotes the failed statement in its context.
+        // ALTER keeps the password in step with the secret after a rotation.
         var verb = exists ? "ALTER" : "CREATE";
-        await ExecuteAsync(connection, $"{verb} ROLE {role} WITH LOGIN PASSWORD {Literal(password)}", cancellationToken);
+        await ExecuteAsync(connection, $"""
+            DO $$ BEGIN
+                EXECUTE format('{verb} ROLE {role} WITH LOGIN PASSWORD %L', current_setting('{PasswordSetting}'));
+            EXCEPTION WHEN OTHERS THEN
+                RAISE EXCEPTION USING ERRCODE = SQLSTATE, MESSAGE = 'could not set up the role {role}';
+            END $$
+            """, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public static Task GrantDataAccessAsync(DbConnection connection, string schema, string role, CancellationToken cancellationToken)
@@ -49,8 +69,6 @@ public static partial class PostgresAccess
             throw new ArgumentException($"'{name}' is not a plain lower-case PostgreSQL identifier.", nameof(name));
         }
     }
-
-    private static string Literal(string value) => $"'{value.Replace("'", "''", StringComparison.Ordinal)}'";
 
     [GeneratedRegex("^[a-z_][a-z0-9_]{0,62}$")]
     private static partial Regex Identifier();
