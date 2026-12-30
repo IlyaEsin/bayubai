@@ -46,7 +46,7 @@ describe('CompleteEmailSignIn', () => {
 
     renderWithProviders(<CompleteEmailSignIn token="t" next="/" onSignedIn={vi.fn()} />, 'ru');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Откройте ссылку в том же браузере');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Откройте ссылку в том же браузере, где вы её запрашивали.');
     expect(screen.getByRole('link', { name: 'Вернуться ко входу' })).toHaveAttribute('href', '/sign-in?next=%2F');
   });
 });
