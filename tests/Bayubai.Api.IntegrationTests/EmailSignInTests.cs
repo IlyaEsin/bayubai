@@ -256,15 +256,34 @@ public class EmailSignInTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Link_token_cannot_be_completed_from_another_session()
+    public async Task Link_token_cannot_be_completed_from_another_account()
     {
         var client = await factory.SignedInClientAsync(NewEmail());
         var secondEmail = NewEmail();
         await StartAsync(client, secondEmail, mode: "link");
+        var otherAccount = await factory.SignedInClientAsync(NewEmail());
 
-        var complete = await factory.CreateHttpsClient().PostAsJsonAsync("/api/identity/email/complete", new { token = factory.Emails.LatestTokenFor(secondEmail) });
+        var complete = await otherAccount.PostAsJsonAsync("/api/identity/email/complete", new { token = factory.Emails.LatestTokenFor(secondEmail) });
 
         await complete.ShouldBeProblemAsync(HttpStatusCode.Forbidden, "identity.link_session_mismatch");
+    }
+
+    [Fact]
+    public async Task Link_opened_after_the_session_ended_asks_to_sign_in_and_stays_usable()
+    {
+        var firstEmail = NewEmail();
+        var client = await factory.SignedInClientAsync(firstEmail);
+        var secondEmail = NewEmail();
+        await StartAsync(client, secondEmail, mode: "link");
+        var linkToken = factory.Emails.LatestTokenFor(secondEmail);
+        (await client.PostAsync("/api/identity/signout", null)).EnsureSuccessStatusCode();
+
+        var signedOut = await client.PostAsJsonAsync("/api/identity/email/complete", new { token = linkToken });
+
+        await signedOut.ShouldBeProblemAsync(HttpStatusCode.Unauthorized, "identity.not_signed_in");
+        await StartAsync(client, firstEmail);
+        (await client.PostAsJsonAsync("/api/identity/email/complete", new { token = factory.Emails.LatestTokenFor(firstEmail) })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/identity/email/complete", new { token = linkToken })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
     [Fact]
