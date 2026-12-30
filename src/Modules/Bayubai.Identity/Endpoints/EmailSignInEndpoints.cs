@@ -160,15 +160,24 @@ internal static class EmailSignInEndpoints
             return IdentityErrors.MagicLinkExpired.ToProblem();
         }
 
-        if (token.LinkUserId is not null && token.LinkUserId != http.User.GetUserId())
-        {
-            return IdentityErrors.LinkSessionMismatch.ToProblem();
-        }
-
         // Stops login CSRF: a link mailed to an attacker's address cannot sign in a victim's browser.
         if (http.Request.Cookies[NonceCookie] is not { Length: > 0 } nonce || SecureTokens.Hash(nonce) != token.BrowserNonceHash)
         {
             return IdentityErrors.MagicLinkOtherBrowser.ToProblem();
+        }
+
+        if (token.LinkUserId is not null)
+        {
+            var userId = http.User.GetUserId();
+            if (userId is null)
+            {
+                return IdentityErrors.NotSignedIn.ToProblem();
+            }
+
+            if (token.LinkUserId != userId)
+            {
+                return IdentityErrors.LinkSessionMismatch.ToProblem();
+            }
         }
 
         // The conditional update makes the token single-use even when two requests race.

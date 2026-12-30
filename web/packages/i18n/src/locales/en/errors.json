@@ -11,7 +11,7 @@
   "identity.magic_link_invalid": "The sign-in link is not valid. Please request a new one.",
   "identity.magic_link_used": "This link has already been used. Please request a new one.",
   "identity.magic_link_expired": "The link has expired. Please request a new one.",
-  "identity.magic_link_other_browser": "Open the link in the same browser where you requested it, or request a new one here.",
+  "identity.magic_link_other_browser": "Open the link in the same browser where you requested it.",
   "identity.invite_not_found": "Invitation not found. Please check the link.",
   "identity.invite_used": "This invitation has already been used",
   "identity.invite_expired": "The invitation has expired. Ask the consultant for a new one.",
