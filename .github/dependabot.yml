@@ -6,16 +6,25 @@ updates:
     schedule:
       interval: weekly
     groups:
-      nuget:
+      # Majors come apart, so one that breaks the build does not hold back the rest.
+      nuget-minor:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+      nuget-major:
+        patterns: ["*"]
+        update-types: ["major"]
 
   - package-ecosystem: npm
     directories: ["/web", "/tests/e2e"]
     schedule:
       interval: weekly
     groups:
-      npm:
+      npm-minor:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+      npm-major:
+        patterns: ["*"]
+        update-types: ["major"]
     ignore:
       # typescript-eslint does not support TypeScript 7 yet, so lint fails on it; lift this once it does.
       - dependency-name: typescript
