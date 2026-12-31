@@ -12,3 +12,5 @@ onlyBuiltDependencies:
 # workbox-build still asks for glob 11, which has an open advisory; remove once it moves past it.
 overrides:
   workbox-build>glob: ^15.0.16
+  # orval pins js-yaml 4.3.2, which has an open advisory; remove once it moves past it.
+  orval>js-yaml: ^4.3.3
