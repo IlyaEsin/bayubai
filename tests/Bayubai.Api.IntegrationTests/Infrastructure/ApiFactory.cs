@@ -13,10 +13,12 @@ using Npgsql;
 using NodaTime;
 using NodaTime.Testing;
 using Testcontainers.PostgreSql;
+using Xunit.Sdk;
+using Xunit.v3;
 
 [assembly: AssemblyFixture(typeof(Bayubai.Api.IntegrationTests.Infrastructure.ApiFactory))]
 // Tests share one database and one fake clock, and some tests move the clock.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Parallelization(Mode = ParallelMode.None)]
 
 namespace Bayubai.Api.IntegrationTests.Infrastructure;
 

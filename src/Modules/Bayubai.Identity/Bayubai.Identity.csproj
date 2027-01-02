@@ -5,7 +5,7 @@
     <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.6.5" />
     <PackageReference Include="AspNet.Security.OAuth.VkId" Version="10.1.0" />
     <PackageReference Include="AspNet.Security.OAuth.Yandex" Version="10.1.0" />
-    <PackageReference Include="MailKit" Version="4.18.2" />
+    <PackageReference Include="MailKit" Version="5.2.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
